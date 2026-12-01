@@ -11,6 +11,7 @@ import com.project.gatekeeper.management.repository.RoleRepository;
 import com.project.gatekeeper.management.requestDto.OrganizationRequest;
 import com.project.gatekeeper.management.requestDto.OrganizationStatusRequest;
 import com.project.gatekeeper.management.requestDto.TenantAdminRequest;
+import com.project.gatekeeper.management.requestDto.TenantOrganizationRequest;
 import com.project.gatekeeper.management.responseDto.OrganizationResponse;
 import com.project.gatekeeper.management.responseDto.TenantAdminResponse;
 import org.springframework.http.HttpStatus;
@@ -30,19 +31,23 @@ public class OrganizationService {
     private final ManagementUserRepository managementUserRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TenantContext tenantContext;
+    private final AuditService auditService;
 
-    public OrganizationService(OrganizationRepository organizationRepository, ManagementUserRepository managementUserRepository, RoleRepository roleRepository, PasswordEncoder passwordEncoder) {
+    public OrganizationService(OrganizationRepository organizationRepository, ManagementUserRepository managementUserRepository, RoleRepository roleRepository, PasswordEncoder passwordEncoder, TenantContext tenantContext, AuditService auditService) {
         this.organizationRepository = organizationRepository;
         this.managementUserRepository = managementUserRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
+        this.tenantContext = tenantContext;
+        this.auditService = auditService;
     }
 
     @Transactional
     public OrganizationResponse create(OrganizationRequest request) {
         long started = System.nanoTime();
 
-        checkUnique(request.getName(), request.getSlug(),null);
+        checkUnique(request.getName(), request.getSlug(), null);
 
         Organization organization = new Organization();
 
@@ -54,7 +59,11 @@ public class OrganizationService {
 
         organizationRepository.save(organization);
 
-      //from methode to return response dto
+        auditService.record(organization, "CREATE_ORGANIZATION", "ORGANIZATION",
+                organization.getId().toString(), started,
+                "Organization created in PENDING status with name: " + organization.getName() + " and slug: " + organization.getSlug());
+
+        //from method to return response dto
         return OrganizationResponse.from(organization);
     }
 
@@ -85,6 +94,11 @@ public class OrganizationService {
         organization.setSlug(request.getSlug());
         organization.setUpdatedAt(LocalDateTime.now());
 
+        auditService.record(organization, "UPDATE_ORGANIZATION",
+                "ORGANIZATION",
+                id.toString(), started,
+                "Organization updated with name: " + organization.getName() + " and slug: " + organization.getSlug());
+
         //update me save karne ki need ni hoti because of @Transactional annotation
         return OrganizationResponse.from(organization);
     }
@@ -95,13 +109,18 @@ public class OrganizationService {
 
         Organization organization = getOrganization(id);
 
-        if(organization.getStatus() == OrganizationStatus.DELETED) {
+        if (organization.getStatus() == OrganizationStatus.DELETED) {
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "Use DELETE to soft-delete an Organization");
         }
 
         organization.setStatus(request.getStatus());
         organization.setUpdatedAt(LocalDateTime.now());
+
+        auditService.record(organization, "CHANGE_ORGANIZATION_STATUS",
+                "ORGANIZATION",
+                id.toString(), started,
+                "Organization status changed to: " + organization.getStatus());
 
         return OrganizationResponse.from(organization);
     }
@@ -110,11 +129,18 @@ public class OrganizationService {
     public void delete(Long id) {
         long started = System.nanoTime();
 
-    Organization organization = getOrganization(id);
-    organization.setStatus(OrganizationStatus.DELETED);
-    organization.setDeletedAt(LocalDateTime.now());
-    organization.setUpdatedAt(LocalDateTime.now());
+        Organization organization = getOrganization(id);
+        organization.setStatus(OrganizationStatus.DELETED);
+        organization.setDeletedAt(LocalDateTime.now());
+        organization.setUpdatedAt(LocalDateTime.now());
+
+        auditService.record(organization, "DELETE_ORGANIZATION",
+                "ORGANIZATION",
+                id.toString(), started,
+                "Organization deleted with name: " + organization.getName() + " and slug: " + organization.getSlug());
     }
+
+    //CRUD --->>> Tenant Admin
 
     @Transactional
     public TenantAdminResponse createTenantAdmin(Long organizationId, TenantAdminRequest request) {
@@ -122,30 +148,33 @@ public class OrganizationService {
 
         Organization organization = getOrganization(organizationId);
 
-       if(managementUserRepository.findByOrganizationId(organizationId).isPresent()) {
+        if (managementUserRepository.findByOrganizationId(organizationId).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT,
                     "This Organization Already has a Tenant administrator.");
         }
 
-       if(managementUserRepository.existsByUsername(request.getUsername())) {
+        if (managementUserRepository.existsByUsername(request.getUsername())) {
             throw new ApiException(HttpStatus.CONFLICT,
                     "Username already exists.");
         }
 
-       Role role = roleRepository.findByName("TENANT_ADMIN")
+        Role role = roleRepository.findByName("TENANT_ADMIN")
                 .orElseThrow(() -> new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
                         "TENANT_ADMIN role not found in the system. Please contact the administrator."));
 
-       ManagementUser user = new ManagementUser();
-       user.setOrganization(organization);
-       user.setRole(role);
-       user.setUsername(request.getUsername());
-       user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-       user.setEnabled(request.isEnabled());
-       user.setCreatedAt(LocalDateTime.now());
-       user.setUpdatedAt(LocalDateTime.now());
+        ManagementUser user = new ManagementUser();
+        user.setOrganization(organization);
+        user.setRole(role);
+        user.setUsername(request.getUsername());
+        user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+        user.setEnabled(request.isEnabled());
+        user.setCreatedAt(LocalDateTime.now());
+        user.setUpdatedAt(LocalDateTime.now());
 
-       managementUserRepository.save(user);
+        managementUserRepository.save(user);
+
+        auditService.record(organization, "CREATE_TENANT_ADMIN", "MANAGEMENT_USER", user.getId().toString(), startedAt,
+                "Tenant administrator created with username: " + user.getUsername());
 
         return TenantAdminResponse.from(user); // Replace with actual response
     }
@@ -160,7 +189,7 @@ public class OrganizationService {
         long startedAt = System.nanoTime();
         ManagementUser user = getTenantAdminEntity(organizationId);
 
-        if(!user.getUsername().equals(request.getUsername()) &&
+        if (!user.getUsername().equals(request.getUsername()) &&
                 managementUserRepository.existsByUsername(request.getUsername())) {
             throw new ApiException(HttpStatus.CONFLICT,
                     "Username already exists.");
@@ -171,6 +200,9 @@ public class OrganizationService {
         user.setUpdatedAt(LocalDateTime.now());
         user.setEnabled(request.isEnabled());
 
+        auditService .record(user.getOrganization(), "UPDATE_TENANT_ADMIN", "MANAGEMENT_USER", user.getId().toString(), startedAt,
+                "Tenant administrator updated with username: " + user.getUsername());
+
         return TenantAdminResponse.from(user);
     }
 
@@ -179,6 +211,9 @@ public class OrganizationService {
         long startedAt = System.nanoTime();
         ManagementUser user = getTenantAdminEntity(organizationId);
         managementUserRepository.delete(user);
+
+        auditService.record(user.getOrganization(), "DELETE_TENANT_ADMIN", "MANAGEMENT_USER", user.getId().toString(), startedAt,
+                "Tenant administrator deleted with username: " + user.getUsername());
     }
 
 
@@ -192,7 +227,7 @@ public class OrganizationService {
 
 
     private Organization getOrganization(Long id) {
-        return organizationRepository.findByIdAndStatusNot(id,OrganizationStatus.DELETED)
+        return organizationRepository.findByIdAndStatusNot(id, OrganizationStatus.DELETED)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Organization not found with id: " + id));
     }
 
@@ -216,4 +251,33 @@ public class OrganizationService {
         }
     }
 
+    //Methods for Tenant Admin CRUD operations
+
+    @Transactional(readOnly = true)
+    public OrganizationResponse getOwnOrganization() {
+        return OrganizationResponse.from(tenantContext.getOrganization());
     }
+
+    @Transactional
+    public OrganizationResponse updateOwnOrganization(TenantOrganizationRequest request) {
+        long started = System.nanoTime();
+
+        Organization organization = tenantContext.getOrganization();
+
+        if(!organization.getName().equalsIgnoreCase(request.getName())
+                && organizationRepository.existsByNameIgnoreCase(request.getName())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Organization with name " + request.getName() + " already exists");
+        }
+
+        organization.setName(request.getName());
+
+        organization.setUpdatedAt(LocalDateTime.now());
+
+        auditService.record(organization, "UPDATE_OWN_ORGANIZATION",
+                "ORGANIZATION",
+                organization.getId().toString(), started,
+                "Tenant organization updated with name: " + organization.getName());
+
+        return OrganizationResponse.from(organization);
+    }
+}
