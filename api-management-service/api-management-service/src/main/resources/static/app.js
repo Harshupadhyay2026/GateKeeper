@@ -29,7 +29,8 @@
             "logoutButton", "mobileMenuButton", "breadcrumbRole", "pageTitle", "roleBadge", "overviewSection",
             "organizationsSection", "routesSection", "organizationProfileSection", "auditSection",
             "createOrganizationButton", "refreshOrganizationsButton", "organizationSearch", "organizationsTableBody",
-            "organizationsEmpty", "createRouteButton", "refreshRoutesButton", "routeSearch", "routesTableBody",
+            "organizationStatusFilter", "organizationsEmpty", "createRouteButton", "refreshRoutesButton",
+            "routeSearch", "routeStatusFilter", "routesTableBody",
             "routesEmpty", "tenantOrganizationCard", "refreshAuditButton", "auditTableBody", "auditEmpty",
             "organizationDialog", "organizationForm", "organizationDialogTitle", "organizationId", "organizationName",
             "organizationSlug", "tenantAdminDialog", "tenantAdminForm", "tenantAdminDialogTitle",
@@ -54,6 +55,7 @@
         elements.createOrganizationButton.addEventListener("click", function() { openOrganizationDialog(); });
         elements.refreshOrganizationsButton.addEventListener("click", loadOrganizations);
         elements.organizationSearch.addEventListener("input", renderOrganizations);
+        elements.organizationStatusFilter.addEventListener("change", renderOrganizations);
         elements.organizationsTableBody.addEventListener("click", handleOrganizationAction);
         elements.organizationsTableBody.addEventListener("change", handleOrganizationStatus);
         elements.organizationForm.addEventListener("submit", saveOrganization);
@@ -62,6 +64,7 @@
         elements.createRouteButton.addEventListener("click", function() { openRouteDialog(); });
         elements.refreshRoutesButton.addEventListener("click", loadRoutes);
         elements.routeSearch.addEventListener("input", renderRoutes);
+        elements.routeStatusFilter.addEventListener("change", renderRoutes);
         elements.routesTableBody.addEventListener("click", handleRouteAction);
         elements.routeForm.addEventListener("submit", saveRoute);
         elements.addHeaderRuleButton.addEventListener("click", function() { addHeaderRule(); });
@@ -315,9 +318,11 @@
 
     function renderOrganizations() {
         var query = elements.organizationSearch.value.trim().toLowerCase();
+        var status = elements.organizationStatusFilter.value;
         var organizations = state.organizations.filter(function(organization) {
-            return !query || organization.name.toLowerCase().indexOf(query) >= 0 ||
+            var matchesQuery = !query || organization.name.toLowerCase().indexOf(query) >= 0 ||
                 organization.slug.toLowerCase().indexOf(query) >= 0;
+            return matchesQuery && (!status || organization.status === status);
         });
 
         elements.organizationsTableBody.innerHTML = organizations.map(function(organization) {
@@ -334,6 +339,10 @@
                 '</div></td></tr>';
         }).join("");
 
+        elements.organizationsEmpty.querySelector("strong").textContent = state.organizations.length
+            ? "No matching organizations" : "No organizations yet";
+        elements.organizationsEmpty.querySelector("span").textContent = state.organizations.length
+            ? "Try changing the search or status filter." : "Create an organization to get started.";
         elements.organizationsEmpty.classList.toggle("hidden", organizations.length !== 0);
         elements.organizationsTableBody.closest(".table-scroll").classList.toggle("hidden", organizations.length === 0);
     }
@@ -512,9 +521,11 @@
 
     function renderRoutes() {
         var query = elements.routeSearch.value.trim().toLowerCase();
+        var status = elements.routeStatusFilter.value;
         var routes = state.routes.filter(function(route) {
-            return !query || route.routeId.toLowerCase().indexOf(query) >= 0 ||
+            var matchesQuery = !query || route.routeId.toLowerCase().indexOf(query) >= 0 ||
                 route.name.toLowerCase().indexOf(query) >= 0 || route.pathPattern.toLowerCase().indexOf(query) >= 0;
+            return matchesQuery && (!status || route.active === (status === "active"));
         });
 
         elements.routesTableBody.innerHTML = routes.map(function(route) {
@@ -537,6 +548,10 @@
                 '</div></td></tr>';
         }).join("");
 
+        elements.routesEmpty.querySelector("strong").textContent = state.routes.length
+            ? "No matching routes" : "No routes configured";
+        elements.routesEmpty.querySelector("span").textContent = state.routes.length
+            ? "Try changing the search or status filter." : "Create the first route for this tenant.";
         elements.routesEmpty.classList.toggle("hidden", routes.length !== 0);
         elements.routesTableBody.closest(".table-scroll").classList.toggle("hidden", routes.length === 0);
     }

@@ -120,6 +120,15 @@
                             <span aria-hidden="true">⌕</span>
                             <input id="organizationSearch" placeholder="Search name or slug">
                         </label>
+                        <label class="filter-field">
+                            <span>Status</span>
+                            <select id="organizationStatusFilter" aria-label="Filter organizations by status">
+                                <option value="">All statuses</option>
+                                <option value="PENDING">Pending</option>
+                                <option value="ACTIVE">Active</option>
+                                <option value="SUSPENDED">Suspended</option>
+                            </select>
+                        </label>
                         <button id="refreshOrganizationsButton" class="button button-quiet" type="button">Refresh</button>
                     </div>
                     <div class="table-scroll">
@@ -149,6 +158,14 @@
                         <label class="search-field">
                             <span aria-hidden="true">⌕</span>
                             <input id="routeSearch" placeholder="Search route ID, name or path">
+                        </label>
+                        <label class="filter-field">
+                            <span>Status</span>
+                            <select id="routeStatusFilter" aria-label="Filter routes by status">
+                                <option value="">All routes</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
                         </label>
                         <button id="refreshRoutesButton" class="button button-quiet" type="button">Refresh</button>
                     </div>

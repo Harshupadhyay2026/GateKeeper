@@ -4,6 +4,7 @@ import com.project.gatekeeper.management.entity.ManagementUser;
 import com.project.gatekeeper.management.entity.Organization;
 import com.project.gatekeeper.management.entity.OrganizationStatus;
 import com.project.gatekeeper.management.entity.Role;
+import com.project.gatekeeper.management.events.GatewayConfigurationEventService;
 import com.project.gatekeeper.management.exception.ApiException;
 import com.project.gatekeeper.management.repository.ManagementUserRepository;
 import com.project.gatekeeper.management.repository.OrganizationRepository;
@@ -33,14 +34,18 @@ public class OrganizationService {
     private final PasswordEncoder passwordEncoder;
     private final TenantContext tenantContext;
     private final AuditService auditService;
+    private final GatewayConfigurationEventService configurationEventService;
 
-    public OrganizationService(OrganizationRepository organizationRepository, ManagementUserRepository managementUserRepository, RoleRepository roleRepository, PasswordEncoder passwordEncoder, TenantContext tenantContext, AuditService auditService) {
+    public OrganizationService(OrganizationRepository organizationRepository,
+                               ManagementUserRepository managementUserRepository, RoleRepository roleRepository,
+                               PasswordEncoder passwordEncoder, TenantContext tenantContext, AuditService auditService, GatewayConfigurationEventService configurationEventService) {
         this.organizationRepository = organizationRepository;
         this.managementUserRepository = managementUserRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.tenantContext = tenantContext;
         this.auditService = auditService;
+        this.configurationEventService = configurationEventService;
     }
 
     @Transactional
@@ -99,6 +104,10 @@ public class OrganizationService {
                 id.toString(), started,
                 "Organization updated with name: " + organization.getName() + " and slug: " + organization.getSlug());
 
+        configurationEventService.publish("UPDATE_ORGANIZATION",
+                organization.getId(), null, null); // Notify gateway of organization update
+
+
         //update me save karne ki need ni hoti because of @Transactional annotation
         return OrganizationResponse.from(organization);
     }
@@ -122,6 +131,9 @@ public class OrganizationService {
                 id.toString(), started,
                 "Organization status changed to: " + organization.getStatus());
 
+        configurationEventService.publish("ORGANIZATION_" + request.getStatus(),
+                organization.getId(), null, null); // Notify gateway of organization status change
+
         return OrganizationResponse.from(organization);
     }
 
@@ -138,6 +150,9 @@ public class OrganizationService {
                 "ORGANIZATION",
                 id.toString(), started,
                 "Organization deleted with name: " + organization.getName() + " and slug: " + organization.getSlug());
+
+        configurationEventService.publish("ORGANIZATION_DELETED",
+                organization.getId(), null, null); // Notify gateway of organization deletion
     }
 
     //CRUD --->>> Tenant Admin

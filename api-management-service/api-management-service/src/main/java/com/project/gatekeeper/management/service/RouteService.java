@@ -1,6 +1,8 @@
 package com.project.gatekeeper.management.service;
 
 import com.project.gatekeeper.management.entity.*;
+import com.project.gatekeeper.management.events.GatewayConfigurationChangeEvent;
+import com.project.gatekeeper.management.events.GatewayConfigurationEventService;
 import com.project.gatekeeper.management.exception.ApiException;
 import com.project.gatekeeper.management.repository.ApiRouteRepository;
 import com.project.gatekeeper.management.repository.ControlPlaneAuditRecordRepository;
@@ -30,12 +32,14 @@ import java.util.*;
         private final TenantContext tenantContext;
         private final AuditService auditService;
         private final ObjectMapper objectMapper;
+        private final GatewayConfigurationEventService configurationEventService;
 
         public RouteService(ApiRouteRepository apiRouteRepository,
                             TenantContext tenantContext,
                             RouteConfigurationVersionRepository versionRepository,
                             AuditService auditService,
                             ObjectMapper objectMapper,
+                            GatewayConfigurationEventService configurationEventService,
                             ControlPlaneAuditRecordRepository auditRecordRepository) {
 
             this.apiRouteRepository = apiRouteRepository;
@@ -43,6 +47,7 @@ import java.util.*;
             this.tenantContext = tenantContext;
             this.auditService = auditService;
             this.objectMapper = objectMapper;
+            this.configurationEventService = configurationEventService;
             this.auditRecordRepository = auditRecordRepository;
         }
 
@@ -70,11 +75,15 @@ import java.util.*;
 
             apiRouteRepository.save(route);
 
-           saveVersion(route, "CREATED");
+            saveVersion(route, "CREATED");
 
-           auditService.record(organization, "CREATE_ROUTE",
+            auditService.record(organization, "CREATE_ROUTE",
                    "API_ROUTE", route.getRouteId(), startedAt,
                    "Route configuration version 1 created");
+
+           configurationEventService.publish("CREATED", organization.getId(),
+                   route.getRouteId(), route.getConfigurationVersion());
+
             return RouteResponse.from(route);
         }
 
@@ -113,6 +122,9 @@ import java.util.*;
                                route.getRouteId(), startedAt, "Route configuration version " +
                                         route.getConfigurationVersion() + " created");
 
+                       configurationEventService.publish("UPDATED", organization.getId(),
+                               route.getRouteId(), route.getConfigurationVersion());
+
             return RouteResponse.from(route);
         }
 
@@ -135,6 +147,9 @@ import java.util.*;
            auditService.record(organization, action, "API_ROUTE", route.getRouteId(), startedAt,
                   "Route configuration version " + route.getConfigurationVersion() + " created");
 
+           configurationEventService.publish(changeType, organization.getId(),
+                   route.getRouteId(), route.getConfigurationVersion());
+
             return RouteResponse.from(route);
         }
 
@@ -151,6 +166,9 @@ import java.util.*;
 
             auditService.record(organization, "DELETE_ROUTE", "API_ROUTE", route.getRouteId(), startedAt,
                     "Final configuration saved as version " + route.getConfigurationVersion());
+
+            configurationEventService.publish("DELETED", organization.getId(),
+                    route.getRouteId(), route.getConfigurationVersion());
 
             apiRouteRepository.delete(route);
         }
